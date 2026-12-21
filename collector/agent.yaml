@@ -1,0 +1,19 @@
+# Tier 1: stateless agents. Route every span of a trace to the same gateway
+# (trace affinity) with the loadbalancing exporter, keyed by traceID.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 80, spike_limit_percentage: 20 }
+exporters:
+  loadbalancing:
+    routing_key: traceID
+    protocol:
+      otlp: { tls: { insecure: true } }
+    resolver:
+      dns: { hostname: otel-gateway, port: 4317 }
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter], exporters: [loadbalancing] }

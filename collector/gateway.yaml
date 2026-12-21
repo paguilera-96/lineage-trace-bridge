@@ -1,0 +1,79 @@
+# Tier 2: gateway. Order matters: redaction runs before spanmetrics forks
+# and before the tail sampler buffers, so nothing un-scrubbed can leak.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+processors:
+  memory_limiter: { check_interval: 1s, limit_percentage: 80, spike_limit_percentage: 20 }
+  redaction:
+    allow_all_keys: false
+    allowed_keys:  # kept in sync with ltb.semconv.SAFE_KEYS by a unit test
+      - eval.groundedness
+      - feedback.flagged
+      - gen_ai.data_source.id
+      - gen_ai.operation.name
+      - gen_ai.provider.name
+      - gen_ai.request.model
+      - gen_ai.response.model
+      - gen_ai.retrieval.top_k
+      - gen_ai.system
+      - gen_ai.usage.completion_tokens
+      - gen_ai.usage.input_tokens
+      - gen_ai.usage.output_tokens
+      - gen_ai.usage.prompt_tokens
+      - lineage.index.version
+      - lineage.manifest.digest
+      - lineage.openlineage.job
+      - lineage.openlineage.run_id
+      - lineage.prompt.digest
+      - lineage.retrieval.chunk_ids
+      - lineage.source.datasets
+      - lineage.source.lag_snapshots
+      - policy.hit
+    blocked_values:  # RE2: broader than the in-process detectors (over-masking is the safe failure)
+      - "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"
+      - "\\b4[0-9]{12}(?:[0-9]{3})?\\b"
+      - "\\b[A-Z]{2}[0-9]{2}(?: ?[A-Z0-9]{4}){2,7}\\b"
+      - "\\b756[.]?[0-9]{4}[.]?[0-9]{4}[.]?[0-9]{2}\\b"
+    summary: info
+  transform/drop_content:
+    trace_statements:
+      - context: span
+        statements:
+          - delete_key(attributes, "gen_ai.input.messages") where attributes["feedback.flagged"] != true
+          - delete_key(attributes, "gen_ai.system_instructions")
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 100000
+    policies:
+      - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }
+      - { name: slow-p95, type: latency, latency: { threshold_ms: 2970 } }  # recompute weekly from span metrics
+      - { name: ungrounded, type: numeric_attribute, numeric_attribute: { key: eval.groundedness, min_value: 0, max_value: 0.6 } }
+      - { name: stale-input, type: numeric_attribute, numeric_attribute: { key: lineage.source.lag_snapshots, min_value: 1, max_value: 1000000 } }
+      - { name: user-flagged, type: boolean_attribute, boolean_attribute: { key: feedback.flagged, value: true } }
+      - { name: policy-hit, type: boolean_attribute, boolean_attribute: { key: policy.hit, value: true } }
+      - { name: manifest-watchlist, type: string_attribute, string_attribute: { key: lineage.manifest.digest, values: ["${env:LTB_WATCHLIST}"] } }
+      - { name: healthy-baseline, type: probabilistic, probabilistic: { sampling_percentage: 2 } }
+connectors:
+  forward/sampled: {}
+  spanmetrics:
+    dimensions:
+      - name: lineage.manifest.digest
+      - name: gen_ai.request.model
+exporters:
+  otlp/traces: { endpoint: jaeger:4317, tls: { insecure: true } }
+  debug: {}
+service:
+  pipelines:
+    traces/in:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, transform/drop_content]
+      exporters: [spanmetrics, forward/sampled]
+    traces/sampled:
+      receivers: [forward/sampled]
+      processors: [tail_sampling]
+      exporters: [otlp/traces]
+    metrics:
+      receivers: [spanmetrics]
+      exporters: [debug]

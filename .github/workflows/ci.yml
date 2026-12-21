@@ -1,0 +1,25 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { python: ["3.11", "3.12", "3.13"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: pytest -q
+      - run: make demo && make sim
+  collector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate collector configs
+        run: |
+          for f in agent gateway; do
+            docker run --rm -e LTB_WATCHLIST=none -v "$PWD/collector:/cfg" \
+              otel/opentelemetry-collector-contrib:latest validate --config=/cfg/$f.yaml
+          done

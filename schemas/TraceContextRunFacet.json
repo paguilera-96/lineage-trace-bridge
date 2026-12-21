@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/paguilera-96/lineage-trace-bridge/blob/main/schemas/TraceContextRunFacet.json",
+  "title": "TraceContextRunFacet",
+  "description": "The OpenTelemetry trace ID of the job run itself, to jump from lineage to traces and back.",
+  "allOf": [
+    {"$ref": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunFacet"},
+    {"type": "object", "required": ["traceId"],
+     "properties": {"traceId": {"type": "string", "pattern": "^[0-9a-f]{32}$"}}}
+  ]
+}

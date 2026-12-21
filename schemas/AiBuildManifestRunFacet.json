@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/paguilera-96/lineage-trace-bridge/blob/main/schemas/AiBuildManifestRunFacet.json",
+  "title": "AiBuildManifestRunFacet",
+  "description": "Content-addressed manifest of an AI-facing artifact build (index, feature view, prompt bundle).",
+  "allOf": [
+    {"$ref": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunFacet"},
+    {
+      "type": "object",
+      "required": ["digest", "artifact", "artifactVersion", "codeRef"],
+      "properties": {
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "artifact": {"type": "string"},
+        "artifactVersion": {"type": "string"},
+        "codeRef": {"type": "string", "description": "git SHA or container image digest"},
+        "params": {"type": "object", "description": "chunker, embedding model and revision, lag, ..."}
+      }
+    }
+  ]
+}
